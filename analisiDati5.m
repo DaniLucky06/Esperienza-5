@@ -49,6 +49,7 @@ V_quadra = 5;
 
 % accensione
     [t, V1, V2] = get_rigol_csv('Interruttore\accensione');
+    figure;
     plot(t, V1); hold on;
     plot(t, V2);
     yline(V_cc, 'k--', 'Label', 'V_{cc}');
@@ -83,6 +84,9 @@ class_pct = 0.01; % classe strumento
     % Total standard uncertainty
     err_i_b = sqrt((W_read_b ./ sqrt(12)).^2 + (W_class_b ./ sqrt(12)).^2);
 
+% errore tensione??
+    dV = 0.001 / sqrt(12);
+
 V_be = V_b - V_e;
 i_e = V_e ./ R_e;
 i_c = i_b + i_e;
@@ -91,9 +95,9 @@ betas = i_c ./ i_b;
 beta = mean(betas);
 dBeta = std(betas) / sqrt(length(betas));
 
-[fitFollower] = regressione_retta(i_b, V_b);
+[fitFollower] = regressione_retta(i_b, V_b, dV, 'dx', ones(length(i_b), 1) .* err_i_b);
 figure; hold on;
-plot(i_b, V_b, 'x');
+errorbar(i_b, V_b, dV, dV, err_i_b, err_i_b, 'bx');
 plot(i_b, fitFollower.b + fitFollower.m .* i_b, 'r');
 
 Z_in_fit = fitFollower.m;
@@ -107,7 +111,31 @@ figure;
 f_0 = 1000;
 V_pp_clipping = 16;
 f_trasferimento = [20, 500, 1000, 7000, 16000, 30000, 70000, 100, 300, 700, 50];
+N = length(f_trasferimento);
 
-[t, V1, V2] = get_rigol_csv('amplificatore\base');
-plot(t, V1); hold on;
-plot(t, V2);
+params = zeros(N, 3, 2);
+for ii = 1:N
+    filename = sprintf('trasferimento/dati_%d',ii);
+    [t, V1, V2] = get_rigol_csv(filename);
+    V = [V1 V2];
+    for jj = 1:2
+        [waveParams, dWaveParams] = fit_sine_poly(t, V(:,jj), 0, f_trasferimento(ii), 'nopl');
+        C = waveParams(2);
+        S = waveParams(3);
+        amplitude = sqrt(C^2 + S^2);
+        phase = atan2(C, S);
+        params(ii, :, jj) = [f_trasferimento(ii) amplitude phase];
+    end
+
+    % figure;
+    % plot(t, V1, 'b'); hold on;
+    % plot(t, V2, 'r');
+end
+
+[~, I] = sort(f_trasferimento);
+params = params(I, :, :);
+f_trasferimento = f_trasferimento(I);
+
+H = (params(:, 2, 2) ./ params(:, 2, 1)) .* exp(1j.*(params(:, 3, 2) - params(:, 3, 1)));
+
+bode_plot(f_trasferimento, H);
